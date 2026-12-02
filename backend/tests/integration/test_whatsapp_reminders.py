@@ -2,6 +2,7 @@ from datetime import date, datetime, timezone
 from uuid import uuid4
 
 import pytest
+from pydantic import SecretStr
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -156,6 +157,34 @@ def test_status_qr_access_and_date_permission(api, migrated_connection, monkeypa
     api.cookies.clear()
     for endpoint in ('status', 'history'):
         assert api.get(f'/api/v1/reminders/{endpoint}').status_code == 401
+
+
+def test_cron_requires_secret_and_sends_at_wita_hour(api, migrated_connection, monkeypatch):
+    settings, factory, _ = setup(api, migrated_connection)
+    app_settings = api.app.state.settings
+    app_settings.whatsapp_enabled = True
+    app_settings.whatsapp_allowed_numbers = settings.whatsapp_allowed_numbers
+    app_settings.whatsapp_demo_invoice_ids = settings.whatsapp_demo_invoice_ids
+    bridge = Bridge()
+    monkeypatch.setattr(router, 'reminder_provider', lambda _: bridge)
+    monkeypatch.setattr(router, 'open_session', lambda _: factory())
+    clock = type('Clock', (), {})()
+    monkeypatch.setattr(api.app.state, 'clock', clock)
+    secret = 'c' * 40
+    good = {'Authorization': f'Bearer {secret}'}
+    clock.now = lambda: datetime(2026, 3, 7, 1, tzinfo=timezone.utc)  # 09.00 WITA, H-3
+    assert api.get('/api/v1/reminders/cron', headers=good).status_code == 401  # secret not configured
+    app_settings.cron_secret = SecretStr(secret)
+    api.cookies.clear()
+    assert api.get('/api/v1/reminders/cron').status_code == 401
+    assert api.get('/api/v1/reminders/cron', headers={'Authorization': 'Bearer wrong'}).status_code == 401
+    clock.now = lambda: datetime(2026, 3, 7, 0, 59, tzinfo=timezone.utc)
+    assert api.get('/api/v1/reminders/cron', headers=good).json()['data'] == {'skipped': 'BEFORE_HOUR'}
+    assert not bridge.calls
+    clock.now = lambda: datetime(2026, 3, 7, 1, tzinfo=timezone.utc)
+    assert api.get('/api/v1/reminders/cron', headers=good).json()['data']['sent'] == 1
+    assert api.get('/api/v1/reminders/cron', headers=good).json()['data']['existing'] == 1
+    assert len(bridge.calls) == 1
 
 
 def test_crash_recovery_and_late_ack_do_not_resend(api, migrated_connection):

@@ -40,6 +40,7 @@ class Settings(BaseSettings):
     whatsapp_demo_invoice_ids: str = ''
     whatsapp_allow_demo_date: bool = False
     whatsapp_hour_wita: int = Field(default=9, ge=0, le=23)
+    cron_secret: SecretStr | None = None
 
     @field_validator('whatsapp_bridge_url')
     @classmethod
