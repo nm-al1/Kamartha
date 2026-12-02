@@ -13,6 +13,7 @@ key.properties
 .wwebjs_cache/
 /audit_local.json
 /audit_supabase.json
+*.bak-*
 /docs/testing/evidence/2026-11-05-auth-demo/02-registrasi-terisi-390.png
 
 # Dependencies, caches, and build outputs
